@@ -32,6 +32,7 @@ usage() {
     echo ""
     echo "Output format: gcc-toolchain-{gcc_version}-{arch}.tar.xz"
     echo "               gcc-toolchain-{gcc_version}-{arch}-host-{host}.tar.xz (when host != x86_64)"
+    echo "  UNPINNED=1  Refresh the base image and apt packages, and print dependency hashes"
 }
 
 readonly gcc_version=$1
@@ -110,8 +111,25 @@ build_dir="${project_dir}"
 output=$(realpath "${output_dir}/${output_filename}")
 image_tag=$(tr '[:upper:]' '[:lower:]' <<<"${arch}-host-${host}")
 
+docker_args=(--progress=plain)
+case "${UNPINNED:-0}" in
+    0) ;;
+    1)
+        docker pull ubuntu:22.04
+        base_image=$(docker image inspect --format '{{index .RepoDigests 0}}' ubuntu:22.04)
+        if [[ "${base_image}" != *@sha256:* ]]; then
+            >&2 echo "ERROR: could not resolve the Ubuntu image digest"
+            exit 1
+        fi
+        echo "PIN BASE_IMAGE=${base_image}"
+        docker_args+=(--no-cache --build-arg PINNED=0 --build-arg "BASE_IMAGE=${base_image}")
+        ;;
+    *) >&2 echo "ERROR: UNPINNED must be 0 or 1"; exit 1 ;;
+esac
+
 (cd "${build_dir}"; \
     docker build \
+        "${docker_args[@]}" \
         --build-arg ARCH="${arch}" \
         --build-arg GCC_VERSION="${gcc_version}" \
         --build-arg HOST_ARCH="${host}" \

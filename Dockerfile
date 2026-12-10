@@ -19,49 +19,52 @@
 # This allows us to conditionally depend on either a single gcc build (if HOST_ARCH=x86_64),
 # or a Canadian Cross build (using a bootstrapped gcc to cross-bootstrap gcc for another host).
 ARG HOST_ARCH=x86_64
+ARG BASE_IMAGE=ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+ARG PINNED=1
 
-FROM ubuntu:22.04 AS base_image
+FROM ${BASE_IMAGE} AS base_image
+ARG PINNED
 
 WORKDIR /bin
 SHELL ["/bin/bash", "-c"]
 
 WORKDIR /
-RUN apt-get update \
-        && DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC apt-get install --yes \
-                bison \
-                bzip2 \
-                curl \
-                dpkg-dev \
-                file \
-                gawk \
-                gettext \
-                less \
-                libz-dev \
-                m4 \
-                make \
-                pkg-config \
-                python3 \
-                rsync \
-                texinfo \
-                xsltproc \
-                xz-utils \
-        && apt-get clean \
-        && rm -rf /var/lib/apt/lists/*
+RUN --mount=source=apt-install.sh,target=/usr/bin/apt-install.sh apt-install.sh \
+        bison=2:3.8.2+dfsg-1ubuntu0.22.04.1 \
+        bzip2=1.0.8-5ubuntu0.1 \
+        curl=7.81.0-1ubuntu1.30 \
+        dpkg-dev=1.21.1ubuntu2.6 \
+        file=1:5.41-3ubuntu0.1 \
+        gawk=1:5.1.0-1ubuntu0.2 \
+        gettext=0.21-4ubuntu4 \
+        less=590-1ubuntu0.22.04.3 \
+        zlib1g-dev=1:1.2.11.dfsg-2ubuntu9.2 \
+        m4=1.4.18-5ubuntu2 \
+        make=4.3-4.1build1 \
+        pkg-config=0.29.2-1ubuntu3 \
+        python3=3.10.6-1~22.04.1 \
+        rsync=3.2.8-0ubuntu0.22.04.1 \
+        texinfo=6.8-4build1 \
+        xsltproc=1.1.34-4ubuntu0.22.04.5 \
+        xz-utils=5.2.5-2ubuntu1.2
 
 ####################################################################################################
 # Download steps
 ####################################################################################################
 
 FROM base_image AS kernel_download
+ARG KERNEL_VERSION=4.9
+ARG KERNEL_SHA256=029098dcffab74875e086ae970e3828456838da6e0ba22ce3f64ef764f3d7f1a
 WORKDIR /downloads/kernel
-RUN curl --fail-early --location https://github.com/torvalds/linux/archive/refs/tags/v4.9.tar.gz \
-        | tar --gzip --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh KERNEL \
+        "https://cdn.kernel.org/pub/linux/kernel/v4.x/linux-${KERNEL_VERSION}.tar.xz" "${KERNEL_SHA256}" --strip-components=1
 
 FROM base_image AS glibc_download
 ARG GLIBC_VERSION=2.28
+ARG GLIBC_SHA256=b1900051afad76f7a4f73e71413df4826dce085ef8ddb785a945b66d7d513082
 WORKDIR /downloads/glibc
-RUN curl --fail-early --location https://ftp.gnu.org/gnu/glibc/glibc-${GLIBC_VERSION}.tar.xz \
-        | tar --xz --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh GLIBC \
+        "https://ftp.gnu.org/gnu/glibc/glibc-${GLIBC_VERSION}.tar.xz" "${GLIBC_SHA256}" --strip-components=1
 
 FROM base_image AS gcc_download
 ARG GCC_VERSION
@@ -71,58 +74,83 @@ RUN curl --fail-early --location https://ftp.gnu.org/gnu/gcc/gcc-${GCC_VERSION}/
 RUN ./contrib/download_prerequisites
 
 FROM base_image AS util-macros_download
+ARG UTIL_MACROS_VERSION=1.17
+ARG UTIL_MACROS_SHA256=a7de22d6828b2a4469d32b4744ac2fe9103fcb85e72dd70794ef77f188946371
 WORKDIR /downloads/util-macros
-RUN curl --fail-early --location https://www.x.org/releases/X11R7.7/src/util/util-macros-1.17.tar.gz \
-        | tar --gzip --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh UTIL_MACROS \
+        "https://www.x.org/releases/X11R7.7/src/util/util-macros-${UTIL_MACROS_VERSION}.tar.gz" "${UTIL_MACROS_SHA256}" --strip-components=1
 FROM base_image AS xproto_download
+ARG XPROTO_VERSION=7.0.23
+ARG XPROTO_SHA256=07efb40fdd23943ec554920eaf1fe175f70d20127c7a0ee8ab818bd88226f696
 WORKDIR /downloads/xproto
-RUN curl --fail-early --location https://www.x.org/releases/X11R7.7/src/proto/xproto-7.0.23.tar.gz \
-        | tar --gzip --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh XPROTO \
+        "https://www.x.org/releases/X11R7.7/src/proto/xproto-${XPROTO_VERSION}.tar.gz" "${XPROTO_SHA256}" --strip-components=1
 FROM base_image AS xextproto_download
+ARG XEXTPROTO_VERSION=7.3.0
+ARG XEXTPROTO_SHA256=1b1bcdf91221e78c6c33738667a57bd9aaa63d5953174ad8ed9929296741c9f5
 WORKDIR /downloads/xextproto
-RUN curl --fail-early --location https://www.x.org/releases/individual/proto/xextproto-7.3.0.tar.gz \
-        | tar --gzip --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh XEXTPROTO \
+        "https://www.x.org/releases/individual/proto/xextproto-${XEXTPROTO_VERSION}.tar.gz" "${XEXTPROTO_SHA256}" --strip-components=1
 FROM base_image AS kbproto_download
+ARG KBPROTO_VERSION=1.0.6
+ARG KBPROTO_SHA256=01fd22286ca9c2a93ca7bb686dbb2f3c108ceb944cd3dfdc9ceeb50f9b7f4505
 WORKDIR /downloads/kbproto
-RUN curl --fail-early --location https://www.x.org/releases/X11R7.7/src/proto/kbproto-1.0.6.tar.gz \
-        | tar --gzip --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh KBPROTO \
+        "https://www.x.org/releases/X11R7.7/src/proto/kbproto-${KBPROTO_VERSION}.tar.gz" "${KBPROTO_SHA256}" --strip-components=1
 FROM base_image AS inputproto_download
+ARG INPUTPROTO_VERSION=2.2
+ARG INPUTPROTO_SHA256=ce20535f66529f7b7d79768cb2de36bf71648092de0a4741e4efb5c537ea7dee
 WORKDIR /downloads/inputproto
-RUN curl --fail-early --location https://www.x.org/releases/X11R7.7/src/proto/inputproto-2.2.tar.gz \
-        | tar --gzip --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh INPUTPROTO \
+        "https://www.x.org/releases/X11R7.7/src/proto/inputproto-${INPUTPROTO_VERSION}.tar.gz" "${INPUTPROTO_SHA256}" --strip-components=1
 FROM base_image AS xcb-proto_download
+ARG XCB_PROTO_VERSION=1.7.1
+ARG XCB_PROTO_SHA256=a101cf4987609ca702cfefdbabcd48dde39511539459c284fbcda19e31394b9f
 WORKDIR /downloads/xcb-proto
-RUN curl --fail-early --location https://www.x.org/releases/X11R7.7/src/xcb/xcb-proto-1.7.1.tar.gz \
-        | tar --gzip --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh XCB_PROTO \
+        "https://www.x.org/releases/X11R7.7/src/xcb/xcb-proto-${XCB_PROTO_VERSION}.tar.gz" "${XCB_PROTO_SHA256}" --strip-components=1
 FROM base_image AS libXau_download
+ARG LIBXAU_VERSION=1.0.7
+ARG LIBXAU_SHA256=cbb81b4ba0f585faac8b9914b0bdbef6e0ef886a30c70d6584e2b30efeda9ac4
 WORKDIR /downloads/libXau
-RUN curl --fail-early --location https://www.x.org/releases/X11R7.7/src/lib/libXau-1.0.7.tar.gz \
-        | tar --gzip --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh LIBXAU \
+        "https://www.x.org/releases/X11R7.7/src/lib/libXau-${LIBXAU_VERSION}.tar.gz" "${LIBXAU_SHA256}" --strip-components=1
 FROM base_image AS xtrans_download
+ARG XTRANS_VERSION=1.2.7
+ARG XTRANS_SHA256=ef3d2c236adb609813e1e8397e1f92b5496436379edf4336ec38611b8e1d55ef
 WORKDIR /downloads/xtrans
-RUN curl --fail-early --location https://www.x.org/releases/X11R7.7/src/lib/xtrans-1.2.7.tar.gz \
-        | tar --gzip --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh XTRANS \
+        "https://www.x.org/releases/X11R7.7/src/lib/xtrans-${XTRANS_VERSION}.tar.gz" "${XTRANS_SHA256}" --strip-components=1
 FROM base_image AS libxcb_download
+ARG LIBXCB_VERSION=1.8.1
+ARG LIBXCB_SHA256=a171c660155dedf1fda9802a37abd04097820486525f4b6618a6203e9ce368a9
 WORKDIR /downloads/libxcb
-RUN curl --fail-early --location https://www.x.org/releases/X11R7.7/src/xcb/libxcb-1.8.1.tar.gz \
-        | tar --gzip --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh LIBXCB \
+        "https://www.x.org/releases/X11R7.7/src/xcb/libxcb-${LIBXCB_VERSION}.tar.gz" "${LIBXCB_SHA256}" --strip-components=1
 FROM base_image AS libpthread-stubs_download
+ARG LIBPTHREAD_STUBS_VERSION=0.4
+ARG LIBPTHREAD_STUBS_SHA256=50d5686b79019ccea08bcbd7b02fe5a40634abcfd4146b6e75c6420cc170e9d9
 WORKDIR /downloads/libpthread-stubs
-RUN curl --fail-early --location https://www.x.org/releases/individual/xcb/libpthread-stubs-0.4.tar.gz \
-        | tar --gzip --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh LIBPTHREAD_STUBS \
+        "https://www.x.org/releases/individual/xcb/libpthread-stubs-${LIBPTHREAD_STUBS_VERSION}.tar.gz" "${LIBPTHREAD_STUBS_SHA256}" --strip-components=1
 FROM base_image AS libX11_download
+ARG LIBX11_VERSION=1.5.0
+ARG LIBX11_SHA256=2ddc05170baf70dd650ee6108c5882eb657cafaf61a5b5261badb26703122518
 WORKDIR /downloads/libX11
-RUN curl --fail-early --location https://www.x.org/releases/X11R7.7/src/lib/libX11-1.5.0.tar.gz \
-        | tar --gzip --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh LIBX11 \
+        "https://www.x.org/releases/X11R7.7/src/lib/libX11-${LIBX11_VERSION}.tar.gz" "${LIBX11_SHA256}" --strip-components=1
 FROM base_image AS binutils_download
+ARG BINUTILS_VERSION=2.46.0
+ARG BINUTILS_SHA256=d75a94f4d73e7a4086f7513e67e439e8fcdcbb726ffe63f4661744e6256b2cf2
 WORKDIR /downloads/binutils
-RUN curl --fail-early --location https://ftp.gnu.org/gnu/binutils/binutils-2.46.0.tar.xz \
-        | tar --xz --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh BINUTILS \
+        "https://ftp.gnu.org/gnu/binutils/binutils-${BINUTILS_VERSION}.tar.xz" "${BINUTILS_SHA256}" --strip-components=1
 FROM base_image AS llvm_download
 ARG LLVM_VERSION=22.1.7
+ARG LLVM_SHA256=5cc4a3f12bba50b6bdfb4b61bdc852117a0ff2517807c3902fc13267fb93562e
 WORKDIR /downloads/llvm
-RUN curl --fail-early --location https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VERSION}/llvm-project-${LLVM_VERSION}.src.tar.xz \
-        | tar --xz --extract --strip-components=1 --file - \
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh LLVM \
+        "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VERSION}/llvm-project-${LLVM_VERSION}.src.tar.xz" "${LLVM_SHA256}" --strip-components=1 \
                 "llvm-project-${LLVM_VERSION}.src/cmake" \
                 "llvm-project-${LLVM_VERSION}.src/third-party" \
                 "llvm-project-${LLVM_VERSION}.src/libunwind/include" \
@@ -130,38 +158,51 @@ RUN curl --fail-early --location https://github.com/llvm/llvm-project/releases/d
                 "llvm-project-${LLVM_VERSION}.src/lld"
 FROM base_image AS zlib_download
 ARG ZLIB_VERSION=1.3.1
+ARG ZLIB_SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
 WORKDIR /downloads/zlib
-RUN curl --fail-early --location https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.gz \
-        | tar --gzip --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh ZLIB \
+        "https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.gz" "${ZLIB_SHA256}" --strip-components=1
 FROM base_image AS zstd_download
 ARG ZSTD_VERSION=1.5.6
+ARG ZSTD_SHA256=8c29e06cf42aacc1eafc4077ae2ec6c6fcb96a626157e0593d5e82a34fd403c1
 WORKDIR /downloads/zstd
-RUN curl --fail-early --location https://github.com/facebook/zstd/releases/download/v${ZSTD_VERSION}/zstd-${ZSTD_VERSION}.tar.gz \
-        | tar --gzip --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh ZSTD \
+        "https://github.com/facebook/zstd/releases/download/v${ZSTD_VERSION}/zstd-${ZSTD_VERSION}.tar.gz" "${ZSTD_SHA256}" --strip-components=1
 FROM base_image AS patchelf_download
+ARG PATCHELF_VERSION=0.18.0
+ARG PATCHELF_X86_64_SHA256=ce84f2447fb7a8679e58bc54a20dc2b01b37b5802e12c57eece772a6f14bf3f0
+ARG PATCHELF_AARCH64_SHA256=ae13e2effe077e829be759182396b931d8f85cfb9cfe9d49385516ea367ef7b2
 WORKDIR /downloads/patchelf
 # patchelf runs on the build machine (not on HOST_ARCH), and it can edit ELF files of any
 # architecture, so it must match the machine performing the build.
-RUN curl --fail-early --location https://github.com/NixOS/patchelf/releases/download/0.18.0/patchelf-0.18.0-$(uname -m).tar.gz \
-        | tar --gz --extract --strip-components=1 --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh \
+        case "$(uname -m)" in \
+            x86_64) name=PATCHELF_X86_64; checksum="${PATCHELF_X86_64_SHA256}" ;; \
+            aarch64) name=PATCHELF_AARCH64; checksum="${PATCHELF_AARCH64_SHA256}" ;; \
+            *) >&2 echo "Unsupported build architecture $(uname -m)"; exit 1 ;; \
+        esac \
+        && fetch.sh "${name}" "https://github.com/NixOS/patchelf/releases/download/${PATCHELF_VERSION}/patchelf-${PATCHELF_VERSION}-$(uname -m).tar.gz" "${checksum}" --strip-components=1
 
 FROM base_image AS build_image
 
 ARG BOOTSTRAP_GCC_VERSION=14.3.0
 ARG BOOTSTRAP_RELEASE=22052026
 ARG BOOTSTRAP_BASE_URL=https://github.com/f0rmiga/gcc-builds/releases/download
+ARG BOOTSTRAP_AARCH64_SHA256=2f5ae3e8f8ece3c5aa4e37ef6798714f98d2ff31be8ffb4197ad618a102991b8
+ARG BOOTSTRAP_ARMV7_SHA256=9f2189e44d0c5c6bb76aebd6bfb7c93794f1396f1d131dcada67cfcb5b77e25d
+ARG BOOTSTRAP_X86_64_SHA256=367a39cd5ab3bfe6f8a50ed6dd6a0a29cae8f3258b2108e92daafa0edeaa7f28
 
 WORKDIR /opt/gcc/aarch64
-RUN curl --fail-early --location ${BOOTSTRAP_BASE_URL}/${BOOTSTRAP_RELEASE}/gcc-toolchain-${BOOTSTRAP_GCC_VERSION}-aarch64.tar.xz \
-        | tar --xz --extract --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh BOOTSTRAP_AARCH64 \
+        "${BOOTSTRAP_BASE_URL}/${BOOTSTRAP_RELEASE}/gcc-toolchain-${BOOTSTRAP_GCC_VERSION}-aarch64.tar.xz" "${BOOTSTRAP_AARCH64_SHA256}"
 WORKDIR /opt/gcc/armv7
-RUN curl --fail-early --location ${BOOTSTRAP_BASE_URL}/${BOOTSTRAP_RELEASE}/gcc-toolchain-${BOOTSTRAP_GCC_VERSION}-armv7.tar.xz \
-        | tar --xz --extract --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh BOOTSTRAP_ARMV7 \
+        "${BOOTSTRAP_BASE_URL}/${BOOTSTRAP_RELEASE}/gcc-toolchain-${BOOTSTRAP_GCC_VERSION}-armv7.tar.xz" "${BOOTSTRAP_ARMV7_SHA256}"
 WORKDIR /opt/gcc/armv7/bin
 RUN --mount=source=create_symlinks.sh,target=/usr/bin/create_symlinks.sh create_symlinks.sh arm-linux-gnueabihf- arm-linux-
 WORKDIR /opt/gcc/x86_64
-RUN curl --fail-early --location ${BOOTSTRAP_BASE_URL}/${BOOTSTRAP_RELEASE}/gcc-toolchain-${BOOTSTRAP_GCC_VERSION}-x86_64.tar.xz \
-        | tar --xz --extract --file -
+RUN --mount=source=fetch.sh,target=/usr/bin/fetch.sh fetch.sh BOOTSTRAP_X86_64 \
+        "${BOOTSTRAP_BASE_URL}/${BOOTSTRAP_RELEASE}/gcc-toolchain-${BOOTSTRAP_GCC_VERSION}-x86_64.tar.xz" "${BOOTSTRAP_X86_64_SHA256}"
 WORKDIR /opt/gcc/x86_64/bin
 RUN --mount=source=create_symlinks.sh,target=/usr/bin/create_symlinks.sh create_symlinks.sh "" x86_64-linux-
 WORKDIR /
@@ -336,12 +377,9 @@ FROM binutils_${HOST_ARCH} AS binutils
 
 FROM build_image AS lld
 COPY --from=llvm_download /downloads/llvm /build/llvm
-RUN apt-get update \
-        && DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC apt-get install --yes \
-                cmake \
-                ninja-build \
-        && apt-get clean \
-        && rm -rf /var/lib/apt/lists/*
+RUN --mount=source=apt-install.sh,target=/usr/bin/apt-install.sh apt-install.sh \
+        cmake=3.22.1-1ubuntu1.22.04.2 \
+        ninja-build=1.10.1-1
 COPY --from=zlib_download /downloads/zlib /build/zlib
 WORKDIR /build/zlib
 RUN CC=/opt/gcc/${HOST_ARCH}/bin/${HOST_ARCH}-linux-gcc ./configure --static --prefix=/var/install/zlib \
@@ -408,11 +446,8 @@ ENV PATH="/var/install/gcc/bin:${PATH}"
 # Provides an up-to-date config.sub/config.guess that recognizes aarch64. The
 # X11R7.7 (2012) sources built below ship versions too old to know about it,
 # so each package overlays these from /usr/share/misc before configuring.
-RUN apt-get update \
-        && DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC apt-get install --yes \
-                autotools-dev \
-        && apt-get clean \
-        && rm -rf /var/lib/apt/lists/*
+RUN --mount=source=apt-install.sh,target=/usr/bin/apt-install.sh apt-install.sh \
+        autotools-dev=20220109.1
 
 WORKDIR /build/util-macros/build
 COPY --from=util-macros_download /downloads/util-macros /build/util-macros
